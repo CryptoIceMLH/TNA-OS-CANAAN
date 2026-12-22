@@ -1,25 +1,26 @@
 # TNA-OS (Canaan Edition) — HTTP API Reference
 
-**Firmware:** v0.5.7 · **Updated:** 2026-11-14 · **Applies to:** Avalon Nano 3s + Avalon Q
+**Firmware:** v0.6.0 · **Updated:** 2026-12-22 · **Applies to:** Avalon Nano 3s, Avalon Q, Avalon Mini 3
 
 REST/JSON API for **every Canaan board running TNA-OS-CANAAN**. This is the integration
 contract for building monitoring dashboards, control panels, fleet managers, and automation
 against a miner.
 
-**One API, both boards.** The endpoints, request/response shapes, auth and error handling are
+**One API, all boards.** The endpoints, request/response shapes, auth and error handling are
 **identical** across the supported boards — a client written against one works against the
-other unchanged. This is deliberate: both boards run the same firmware from the same source
+others unchanged. This is deliberate: all boards run the same firmware from the same source
 tree, and the board is a compile-time identity, not a different API.
 
 | Board | ASICs | Power |
 |---|---|---|
 | **Avalon Nano 3s** | 12× A3197S | USB-C PD |
 | **Avalon Q** | 160× A3197S | Mains PSU (series-string rail) |
+| **Avalon Mini 3** (new in 0.6.0) | 66× A3197S | Mains PSU (one 66-chip series string) |
 
 Where hardware genuinely differs, the **fields** differ — not the endpoints. Those cases are
 called out per-board in the tables below (chiefly **Power & voltage**, and the size of
 `boards[].chips`). Fields that don't apply to the connected board read `0` / `false`.
-**Detect the board from `minerModel`** in `GET /api/system/info`; do not infer it from chip
+**Detect the board from `board`** (`nano3s`, `q` or `mini3`) in `GET /api/system/info`; do not infer it from chip
 count or from which fields are non-zero.
 
 - **Base URL:** `http://<miner-ip>` (default HTTP port **80**)
@@ -74,17 +75,17 @@ behind your own firewall/reverse-proxy if remote access is needed.
 Fully open — every response includes:
 ```
 Access-Control-Allow-Origin: *
-Access-Control-Allow-Methods: GET,POST,PATCH,OPTIONS
+Access-Control-Allow-Methods: GET,POST,PATCH,DELETE,OPTIONS
 Access-Control-Allow-Headers: *
 ```
 Browser apps can call the API directly. `OPTIONS` preflight returns `204 No Content`.
 
 ### 1.3 Status codes & errors
-Every **`/api/*`** request returns **HTTP 200** — there are no 4xx/5xx codes on the API;
+Every **`/api/*`** request returns **HTTP 200** (one exception: `/api/system/report`, §2.3a) — there are no 4xx/5xx codes on the API;
 check the JSON body instead. (The static file server is separate: it returns `404` for a
 missing file and `403` for a path-traversal attempt.)
 - Success: the requested data, or `{"ok": true}` for writes.
-- Failure: `{"ok": false, "err": "<reason>"}` (e.g. bad JSON, validation error).
+- Failure: `{"ok": false, "err": "<reason>"}` (e.g. `bad json`, validation error).
 - Unknown `/api/*` path: `{"ok": true}` (treated as a no-op).
 
 Always treat a write as **fire-and-forget** and re-read `GET /api/system/info` to
@@ -98,7 +99,7 @@ same snapshot. **1–5 s** is the sensible range for dashboards.
 | Quantity | On the wire | Convert for display |
 |---|---|---|
 | Hashrate | **GH/s** (number) | `/ 1000` → TH/s |
-| Voltage (Vcore) | **millivolts** (integer) | `/ 1000` → V |
+| Voltage setting (`coreVoltage` and its min / max / default) | **mV** on the Nano 3s, **V** on the Q and Mini 3; `voltageUnit` says which | — |
 | Temperature | **°C** (number) | — |
 | Frequency | **MHz** (number) | — |
 | Power | **Watts** (number) | — |
@@ -122,12 +123,13 @@ Returns one large JSON object. The fields apps typically use:
 #### Identity
 | Field | Type | Example | Notes |
 |---|---|---|---|
-| `version` | string | `"0.5.7"` | TNA-OS firmware version |
-| `ASICModel` | string | `"A3197S"` | Always A3197S on the Nano 3s |
-| `deviceModel` | string | `"Avalon Nano 3s"` | |
+| `version` | string | `"0.6.0"` | TNA-OS firmware version |
+| `ASICModel` | string | `"A3197S"` | A3197S on every board |
+| `board` | string | `"nano3s"` | Board this firmware is built for: `nano3s`, `q` or `mini3` |
+| `deviceModel` | string | `"Canaan Avalon Nano 3s"` | Display name. Use `board` to tell the miners apart |
 | `asicCount` | int | `12` | Chips enumerated on the board. `0` while the hashboard is off (Power OFF / idle) |
-| `smallCoreCount` | int | `1824` | Total cores (152 per chip × `asicCount`) |
-| `eepromSerial` | string | | Board serial from EEPROM |
+| `smallCoreCount` | int | `1824` (3s), `10032` (Mini 3), `24320` (Q) | Total cores (152 per chip × `asicCount`). Each core has 8 SHA-256 hashing units, so hashing units = 8 × this |
+| `eepromSerial` | string | | Board serial from EEPROM (Nano 3s only) |
 | `hostname` | string | `"nano3s"` | |
 | `hostip` | string | `"192.168.1.32"` | Active interface IP |
 | `macAddr` | string | `"40:a5:ef:12:34:56"` | Device MAC |
@@ -137,7 +139,7 @@ Returns one large JSON object. The fields apps typically use:
 #### Hashrate & shares
 | Field | Type | Notes |
 |---|---|---|
-| `hashRate` | number | Current, **GH/s** — the 10-minute rate while the hashboard is on, `0` while it is off. (Before 0.3.18 it was the average since daemon start and stayed non-zero while idle; 0.3.18 used the 1-minute rate, which was too noisy.) |
+| `hashRate` | number | Current, **GH/s** — the 10-minute rate while the hashboard is on, `0` while it is off. |
 | `hashRate_1m` | number | 1-minute average |
 | `hashRate_10m` | number | 10-minute average |
 | `hashRate_1h` | number | 1-hour average |
@@ -148,60 +150,58 @@ Returns one large JSON object. The fields apps typically use:
 | `sharesSubmitted` | int | Total submitted |
 | `bestDiff` | number | Best share difficulty ever seen. Persisted to `/data`; survives reboot and power cycle (cleared by a firmware flash, like all saved settings) |
 | `bestSessionDiff` | number | Best since this boot. Resets to 0 on every restart |
-| `poolDifficulty` | number | Current pool difficulty |
+| `poolDifficulty` | number | Current pool difficulty. Reads `1000` until a pool has sent one |
 
-> **How hashrate is measured (0.4.3):** every valid result the chips return is counted at the chips'
-> report difficulty × 2^32 / time. Since 0.4.6 the report difficulty is set as stock firmware sets it: the
-> pool difficulty, capped at 4096 (both boards; it was 1024 on the Q and 64 on the Nano 3s in 0.4.3–0.4.5).
-> Before 0.4.3 only shares that met the pool difficulty were counted, so at a high pool difficulty
-> the 1-minute figure was built from a handful of shares and swung widely.
+> **How hashrate is measured:** every valid result the chips return is counted at the chips'
+> report difficulty × 2^32 / time. The report difficulty is the pool difficulty, capped at 4096.
 
 #### Power & voltage
 
-The two boards are powered completely differently, so this is the one part of the API
-that is genuinely board-specific. **Nano 3s** = USB-C PD (a powered brick). **Avalon Q** = mains
+The boards are powered differently, so this is the one part of the API
+that is genuinely board-specific. **Nano 3s** = USB-C PD (a powered brick). **Avalon Q and Mini 3** = mains
 PSU driving a series-string rail. Fields not applicable to a board read `0` / `false`. Identify the
-board from `minerModel`.
+board from `board`.
 
 **Common**
 | Field | Type | Unit | Notes |
 |---|---|---|---|
-| `power` | number | W | Board power. 3s: measured input. Q: PSU measured output. |
-| `maxPower` | number | W | 3s ≈ 134. Q ≈ 4000. |
+| `power` | number | W | Board power. 3s: measured input. Q and Mini 3: PSU measured output. |
+| `maxPower` | number | W | Gauge full scale: 3s 134, Q 4000, Mini 3 750. Not the power limit. |
 | `powerValid` | bool | | Readings are meaningful. `false` → treat `power`/`current`/`hashEfficiency` as invalid. |
 | `hashEfficiency` | number | GH/W | Hashrate per watt. |
+| `voltageUnit` | string | | `"mV"` on the Nano 3s, `"V"` on the Q and Mini 3. Unit of the five voltage fields below. |
+| `coreVoltage` | number | `voltageUnit` | Voltage **setpoint**: ASIC Vcore on the 3s, string voltage on the Q and Mini 3. Writable. |
+| `coreVoltageActual` | number | `voltageUnit` | 3s: **live Vcore read back from the DC/DC**, so it differs from `coreVoltage` while a change is ramping in. Q and Mini 3: the voltage currently commanded to the PSU; the measured one is `psuVoutActualV`. |
+| `defaultCoreVoltage` | number | `voltageUnit` | Firmware default (3s `3650`, Q `21.5`, Mini 3 `21.0`) |
+| `minVoltage` / `maxVoltage` | number | `voltageUnit` | 3s 3100 / 3900, Q 21.5 / 26.0, Mini 3 19.5 / 21.5 |
+| `powerState` | string | | `running` while the hashboard is on, `idle` while it is off |
+| `hashboardOn` | bool | | Hashboard power is on |
 
 **Nano 3s only (USB-C PD)**
 | Field | Type | Unit | Notes |
 |---|---|---|---|
 | `current` | number | A | Input current |
 | `voltage` | int | mV | Input bus voltage × 1000 |
-| `vcoreV` / `psuVoltageV` | number | V | Negotiated PD voltage |
-| `coreVoltage` | int | mV | ASIC Vcore **setpoint** |
-| `coreVoltageActual` | int | mV | **Live Vcore read back from the DC/DC** — what the regulator is actually programmed to, not an echo of `coreVoltage`. Compare the two to see the rail tracking the setpoint (they differ while a change is ramping in). |
-| `defaultCoreVoltage` | int | mV | Firmware default |
-| `minVoltage` / `maxVoltage` | int | mV | 3100 / 3900 |
+| `vcoreV` / `psuVoltageV` | number | V | Measured input voltage, on USB-C and in bypass |
 | `psuPdActive` | bool | | USB-C PD contract negotiated |
 | `psuBypass` | bool | | PSU-bypass mode (external DC injection instead of USB-C PD) |
-| `bypassVoltage` | number | V | Injected voltage when `psuBypass` (26–30, default 28) |
+| `bypassVoltage` | number | V | Injected voltage as entered by the user (26–30, default 28). Only used when `psuBypass` is on and the input voltage can't be measured |
 | `usbPowerLimitW` | number | W | Nano 3s USB-C PD power cap (default 140) |
 | `usbPowerLimitMaxW` | number | W | Highest value `usbPowerLimitW` accepts (200) |
 
-**Avalon Q only (mains PSU string rail)**
+**Avalon Q and Mini 3 only (mains PSU string rail)**
 | Field | Type | Unit | Notes |
 |---|---|---|---|
-| `psuVoutV` | number | V | String-rail voltage **setpoint**. Writable — see `stringVoltage`. |
+| `psuVoutV` | number | V | String-rail voltage currently commanded to the PSU. Change it with `coreVoltage`. |
 | `psuVoutActualV` | number | V | String-rail voltage **measured** |
 | `psuIoutA` | number | A | String-rail current **measured** |
 | `psuPoutW` | number | W | Output power **measured**. Same value as `power`. |
 
-> **The Q PSU reports OUTPUT ONLY — there is no mains/input telemetry.** So there is no `Vin`,
+> **The API gives PSU OUTPUT figures only (Q and Mini 3) — no mains/input telemetry.** So there is no `Vin`,
 > `Iin`, `Pin`, or PSU conversion-efficiency figure exposed by the API. Mining efficiency is
 > reported instead as **J/TH** (`power / (hashRate/1000)`), the industry convention — **lower is
 > better**.
->
-> **Do not use these fields — they do not exist:** `psuVinV`, `psuIinA`, `psuPinW`, `psuEfficiency`.
-> They were removed; older clients should ignore them.
+
 
 #### Temperature
 | Field | Type | Unit | Notes |
@@ -212,29 +212,26 @@ board from `minerModel`.
 | `hottestSource` | string | | Which sensor `hottestTemp` came from: `ASIC <n>`, `Air Out`, `Air In`, or `--` |
 | `tMax` / `tAvg` | number | °C | Hottest / average **ASIC die** temp. `0` while the hashboard is off — chips are unpowered, there is no die reading |
 | `airInTemp` | number\|null | °C | Intake air = the control-board NTC (room air). Always live. Same value as `boardProbeTemp`. `null` if unreadable |
-| `airOut1Temp` / `airOut2Temp` | number | °C | **Avalon Q only.** The two hashboard outlet sensors (top and bottom of the board), read from the hashboard MCU. Live whether the hashboard is on or off. `0` on the Nano 3s |
-| `airOutTemp` | number | °C | **Avalon Q only.** The hotter of `airOut1Temp` / `airOut2Temp` |
+| `airOut1Temp` / `airOut2Temp` | number | °C | Hashboard sensors read from the hashboard MCU, live whether the hashboard is on or off. Avalon Q: the two outlet sensors (top and bottom of the board). Mini 3: its one board sensor in `airOut1Temp`, `airOut2Temp` is `0`. Both `0` on the Nano 3s |
+| `airOutTemp` | number | °C | **Avalon Q and Mini 3.** The hotter of `airOut1Temp` / `airOut2Temp` |
 | `boardProbeTemp` | number\|null | °C | Control-board NTC. Same value as `airInTemp` |
 | `iTemp` | int | °C | `airInTemp` rounded (stock cgminer `ITemp`). `-273` if unreadable |
 | `overheat_temp` | number | °C | Active danger/shutdown threshold |
 
-> **Three sources.** Air in (control-board NTC), air out ×2 (hashboard outlet sensors, Q only),
+> **Three sources.** Air in (control-board NTC), air out (hashboard sensors: two on the Q, one on the Mini 3),
 > and per-chip ASIC die temps (`tMax`, `tAvg`, `boards[].chipTemps`). Die temps exist only
 > while the hashboard is powered.
->
-> **Breaking in 0.3.19:** `hbInletTemp` / `hbOutletTemp` are **removed**. Both were hashboard
-> outlet sensors, not an inlet/outlet pair — use `airOut1Temp` / `airOut2Temp` / `airOutTemp`,
-> and `airInTemp` for intake air. The Q's NTC read `null` before 0.3.18 (wrong ADC channel).
+
 
 #### Fans
 | Field | Type | Notes |
 |---|---|---|
 | `fanspeed` | int | **Live** duty cycle 0–100 % (what the fans are being driven at right now, including a thermal override) |
-| `manualFanSpeed` | int | Your saved manual fan setting (front pair on the Q). Since 0.4.3 this is the setting, not a copy of `fanspeed`. |
+| `manualFanSpeed` | int | Your saved manual fan setting (front pair on the Q). |
 | `manualFan1Speed` | int | Avalon Q: saved manual setting of the back fan pair |
-| `fanDuty` | int | Alias of `fanspeed` |
-| `fanRpm` | int | **Live tach RPM** (e.g. `960`). Nano 3s: the single chassis fan. Q: the fastest of `fanRpms`. |
-| `fanRpms` | int[] | **Avalon Q only** — the four individual fan RPMs (front pair + back pair). On the Nano 3s this is empty/zero (single fan → read `fanRpm`). |
+| `fanDuty` | int[2] | Internal, reads `[0,0]`. Use `fanspeed` |
+| `fanRpm` | int | **Live tach RPM** (e.g. `960`). Nano 3s and Mini 3: the single fan. Q: the fastest of `fanRpms`. |
+| `fanRpms` | int[] | **Avalon Q only** — the four individual fan RPMs (front pair + back pair). Zeros on the Nano 3s and Mini 3 (single fan → read `fanRpm`). |
 | `autofanspeed` | int | `0` = manual, `1` = thermal-auto |
 
 > In thermal-auto (`autofanspeed:1`) fans are driven by a PID controller —
@@ -253,11 +250,10 @@ board from `minerModel`.
 | `ethIPv4` | string | Active IP |
 | `ethMac` | string | Interface MAC address |
 | `networkMode` | string | Active network: `"ethernet"` \| `"wifi"` \| `"ap"` |
-| `ethAvailable` | int | `1` = Ethernet interface present |
-| `ethLinkUp` | int | `1` = Ethernet PHY link up |
-| `ethConnected` | int | `1` = Ethernet has connectivity |
+| `ethAvailable` / `ethLinkUp` / `ethConnected` | int | `1` when the miner has an IP address and is not on WiFi or the setup AP, else `0`. Worked out from the network state, not read from an Ethernet chip |
 | `ssid` | string | WiFi SSID (empty in AP/setup mode) |
-| `wifiStatus` | string | `"connected"` or `"ap"` |
+| `wifiStatus` | string | `"ap"` while the setup AP is active, otherwise `"connected"` (also on cable). Use `networkMode` to tell WiFi from cable |
+| `wifiChipset` | string | WiFi dongle in use: `RTL8723DU`, `RTL8811CU` (also RTL8821CU dongles) or `RTL8812BU` (also RTL8822BU). Empty with no dongle. See the list below. |
 | `wifiSignalPct` | int | **WiFi signal strength, 0–100.** The field to render as a bar. `0` = no adapter / not associated / Ethernet. |
 | `wifiLinkQualityPct` | int | WiFi link quality, 0–100. Same source as `wifiSignalPct`. |
 | `wifiRSSI` | int | Signal in **dBm** — but **only from adapters that actually report dBm**, else `0`. See the note below; prefer `wifiSignalPct`. |
@@ -266,11 +262,21 @@ board from `minerModel`.
 | `apSsid` | string | Setup-AP SSID (`"TNA-Setup"`) while `apMode`, else empty |
 | `apIp` | string | Setup-AP IP (`"192.168.4.1"`) while `apMode`, else empty |
 
+**Supported WiFi dongles (all boards)**
+
+| Dongle chip | Usually sold as | WiFi | `wifiChipset` |
+|---|---|---|---|
+| RTL8723DU | the adapter Canaan ships | 2.4 GHz | `RTL8723DU` |
+| RTL8811CU / RTL8821CU | AC600 | 2.4 and 5 GHz | `RTL8811CU` |
+| RTL8812BU / RTL8822BU | AC1200 | 2.4 and 5 GHz | `RTL8812BU` |
+
+Dongles with any other chip don't work. Bluetooth is not used.
+
 > **Use `wifiSignalPct`, not `wifiRSSI`.** WiFi adapters don't agree on units: some report true
 > dBm, others a relative 0–100 quality. The firmware detects which and normalises, so
 > `wifiSignalPct` is always a 0–100 bar on **any** supported adapter. `wifiRSSI` is only
 > populated when the adapter genuinely reports dBm — the Realtek parts these boards ship with
-> (built-in RTL8723DU, and the RTL8811CU / RTL8812BU dongles) report relative quality, so they
+> (the RTL8723DU, RTL8811CU and RTL8812BU dongles) report relative quality, so they
 > leave `wifiRSSI` at `0` rather than publish a raw quality number as a nonsensical positive dBm.
 
 #### Frequency
@@ -293,7 +299,7 @@ Every nonce a chip returns is checked on the control board and counted against t
 | `chipHashrateGhs` | number[] | GH/s | Per chip, hashrate proven by its valid nonces: Σ(report difficulty) × 2³² / `chipWorkSecs`. The real work the chip does, independent of what its registers report. |
 | `chipValidNonces` | int[] | count | Per chip, nonces that verify (difficulty ≥ 1). |
 | `chipHwErrors` | int[] | count | Per chip, nonces that fail to verify — the chip returned a wrong result. |
-| `chipPvtV` | int[] | — | Per chip, the chip's voltage sensor converted exactly as stock does (`decode_pvt_volt`: (raw × 1000 + 19144.2) / 3434.4847) and reported unitless, as stock cgminer's `PVT_V`. Its physical unit is not yet confirmed. Read live since 0.3.26 (before, the sensor was never switched to voltage mode and the value was stale). |
+| `chipPvtV` | int[] | — | Per chip, the chip's voltage sensor converted exactly as stock does (`decode_pvt_volt`: (raw × 1000 + 19144.2) / 3434.4847) and reported unitless, as stock cgminer's `PVT_V`. Its physical unit is not confirmed. |
 | `chipWorkSecs` | int | s | Length of the counting window behind `chipHashrateGhs`. |
 
 #### Dev fee (read-only)
@@ -305,7 +311,11 @@ TNA-OS is free with a 2 % dev fee: the developer's pool takes part in the normal
 | `devFeeState` | string | | `idle` (hashboard off) · `connecting` · `mining` · `blocked` (the dev pool cannot be reached; dev-fee turns still happen and that work is lost) |
 | `devFeeHashrate` | number | GH/s | Average hashrate credited to the dev fee since start |
 | `devFeeShares` | object | | `{ accepted, rejected }` at the dev pool |
-| `noPoolStop` | bool | | `true` while mining is stopped because none of your pools has been reachable for 2 minutes (chips held in reset); `false` again once a pool is back and the chips are re-enumerated. The dev pool does not count. |
+| `noPoolStop` | bool | | `true` while mining is stopped because none of your pools has been reachable for 2 minutes (Nano 3s: chip power cut; Q and Mini 3: chips held in reset); `false` again once a pool is back and the chips are re-enumerated. The dev pool does not count. |
+| `safetyTrip` | string | | Why the hashboard power was cut by a safety trip (Mini 3: PSU error, PSU or hashboard controller silent, over-power, fan stopped, tipped over); empty when there is none. Cleared by the next Power ON. |
+| `psuError` | int | | Mini 3 PSU error code, `0` = none |
+| `heatModes` | object | | Mini 3 only, `null` on the others: `{ current, modes, defaults, minFrequency, maxFrequency, minVoltage, maxVoltage }`. `current` is the name of the preset in use, `CUSTOM`, or `AUTO TUNE`. `modes` holds 3 × `{ name, frequency, voltage }` (MHz, V). Save with `POST /api/heat-modes` (§3.14). |
+| `tilt` | object | | `{ sensor, enabled, tripped, angle, tripAngle, error }`. `sensor` is `false` on miners without one. `angle` is degrees from upright (the miner standing on its base), `null` when the sensor gives no reading. `tripAngle` is 30: protection trips when the miner leans 30° or more to either side for 6 readings in a row (about 1.2 s). `error` says what is wrong (empty when fine). Protection can only be turned on while the miner stands upright. After a trip the hashboard stays off until a full system reboot. |
 
 The dev fee is not part of `stratum.pools`, is not a pool slot, and is not listed by the cgminer `pools` command.
 
@@ -326,13 +336,13 @@ The dev fee is not part of `stratum.pools`, is not a pool slot, and is not liste
 | `tuner.lastEvent` | string | Last thing the tuner did, plain text |
 | `tunerChipState` | string[] | Per chip: `climb` · `hold` · `down`. Empty when off |
 
-How it works (0.4.7): each chip searches from `frequency` in 10 MHz steps, on its own. A chip that starts past its limit (half or more of its cores on the slowest clock and 15 % or more failing) searches downward first; the others search upward, and a chip whose first step brings no gain tries the other direction once. After each step the tuner waits a fixed dwell (Nano 3s 30 s, Avalon Q 60 s) for the chip's Smart Speed to move its cores, then compares the chip's output (Σ cores × clock MHz × (1 − fail rate)) from the live core spread (`chipCoreCounts` / `chipClocks`). A chip keeps climbing while its output rises by more than the goal's margin (`efficiency` 2 %, `max_hashrate` and `heater` 0.5 %, `overclock` 0.25 %) and its fail rate stays at or under 5 %, otherwise it returns to its best step and holds. A holding chip whose output drops more than 3 % for 2 checks steps down 10 MHz; one that has held 5 minutes with under 1 % fail and 90 % of cores on the top clock tries one step up. The tuner has no temperature limit of its own: temperature is left to the fans and the thermal safety ladder, and the tuner follows the ladder. In Warn it stops climbing and steps the hottest chip down 10 MHz every 5 s; in Hot (or Danger) it steps every chip down 10 MHz every 5 s, because pinned chips do not follow the ladder's global-frequency cut. Power limit: `maxPowerW` is used up to 100 %; `0` means the board's own limit (Nano 3s `usbPowerLimitW`, default 140 W; Avalon Q 1750 W PSU limit). A value above the board limit is capped to it, except in BDOC, where it is allowed (Avalon Q board limit 1850 W in BDOC); in Nano 3s PSU-bypass mode `maxPowerW` is used as is. Over the limit it steps **every** chip down 10 MHz every 5 s and the voltage down one step every 10 s; each chip may then not climb above the frequency it was cut to until the voltage next changes, and the voltage search may not go above the voltage it was cut to. Climbing resumes as soon as the board is back to Normal and power is back under the limit. While the tuner is on, the separate 3s USB-C cap loop stands down. The tuner restarts its search when you change `frequency` or `goal`, not when a safety loop moves it. In `heater` the hottest chip is held at `heaterTarget` (back off above it, resume 1 °C under). Results go into `perChipFreq` for the session. When the tuner is turned off, or after a reboot, your own `perChipFreq` and `coreVoltage` are restored; the saved settings are never overwritten by the tuner.
+How it works: each chip searches from `frequency` in 10 MHz steps, on its own. A chip that starts past its limit (half or more of its cores on the slowest clock and 15 % or more failing) searches downward first; the others search upward, and a chip whose first step brings no gain tries the other direction once. After each step the tuner waits a fixed dwell (Nano 3s 30 s, Avalon Q and Mini 3 60 s) for the chip's Smart Speed to move its cores, then compares the chip's output (Σ cores × clock MHz × (1 − fail rate)) from the live core spread (`chipCoreCounts` / `chipClocks`). A chip keeps climbing while its output rises by more than the goal's margin (`efficiency` 2 %, `max_hashrate` and `heater` 0.5 %, `overclock` 0.25 %) and its fail rate stays at or under 5 %, otherwise it returns to its best step and holds. A holding chip whose output drops more than 3 % for 2 checks steps down 10 MHz; one that has held 5 minutes with under 1 % fail and 90 % of cores on the top clock tries one step up. The tuner has no temperature limit of its own: temperature is left to the fans and the thermal safety ladder, and the tuner follows the ladder. In Warn it stops climbing and steps the hottest chip down 10 MHz every 5 s; in Hot (or Danger) it steps every chip down 10 MHz every 5 s, because pinned chips do not follow the ladder's global-frequency cut. Power limit: `maxPowerW` is used up to 100 %; `0` means the board's own limit (Nano 3s `usbPowerLimitW`, default 140 W; Avalon Q 1750 W PSU limit; Mini 3 750 W). A value above the board limit is capped to it, except in BDOC, where it is allowed (Avalon Q board limit 1850 W in BDOC); in Nano 3s PSU-bypass mode `maxPowerW` is used as is. Over the limit it steps **every** chip down 10 MHz every 5 s and the voltage down one step every 10 s; each chip may then not climb above the frequency it was cut to until the voltage next changes, and the voltage search may not go above the voltage it was cut to. Climbing resumes as soon as the board is back to Normal and power is back under the limit. While the tuner is on, the separate 3s USB-C cap loop stands down. The tuner restarts its search when you change `frequency` or `goal`, not when a safety loop moves it. In `heater` the hottest chip is held at `heaterTarget` (back off above it, resume 1 °C under). Results go into `perChipFreq` for the session. When the tuner is turned off, or after a reboot, your own `perChipFreq` and `coreVoltage` are restored; the saved settings are never overwritten by the tuner.
 
-Voltage: once every chip holds and every chip has completed a Smart Speed window since the last voltage change, the tuner runs a golden-section search over the voltages within 6 steps of the current one (3s 26 mV steps, Q 0.1 V steps), never above `maxVoltage` or a power-limit cut. Each measured voltage lets every chip search again before it is scored: output per watt for `efficiency`, total output for the other goals. In `heater` it steps toward `heaterTarget` instead. When the search narrows to its best voltage it settles there; it is re-checked when the hottest chip moves 5 °C from the settled value or 3 chips have stepped down since. `efficiency`, and any other goal with a power limit, needs a valid power reading; without one the voltage is left alone (`voltagePhase` = `needs a power reading`). The tuned voltage is shown in `coreVoltage` while the tuner runs.
+Voltage: once every chip holds and every chip has completed a Smart Speed window since the last voltage change, the tuner runs a golden-section search over the voltages within 6 steps of the current one (3s 26 mV steps, Q and Mini 3 0.1 V steps), never above `maxVoltage` or a power-limit cut. Each measured voltage lets every chip search again before it is scored: output per watt for `efficiency`, total output for the other goals. In `heater` it steps toward `heaterTarget` instead. When the search narrows to its best voltage it settles there; it is re-checked when the hottest chip moves 5 °C from the settled value or 3 chips have stepped down since. `efficiency`, and any other goal with a power limit, needs a valid power reading; without one the voltage is left alone (`voltagePhase` = `needs a power reading`). The tuned voltage is shown in `coreVoltage` while the tuner runs.
 
 Learned tune: when the voltage search settles and the chips have settled at that voltage, every chip's clock, the voltage and (with `ladder`) each chip's top-clock offset are saved to `/data/tna-os/tuner_profile.json`. The next time the tuner starts with the same `frequency` and `goal` and the same chip count, it starts from that tune with chips holding instead of searching from scratch.
 
-No-pool stop (not part of the tuner): when none of your pools has been reachable for 2 minutes, mining stops: the chips are held in reset with the hashboard rail still on, `noPoolStop` is `true`, and the tuner and the Nano 3s USB-C cap loop pause. When a pool connects, the chips are re-enumerated and mining resumes at your settings.
+No-pool stop (not part of the tuner): when none of your pools has been reachable for 2 minutes, mining stops: on the Nano 3s the chip power is cut, on the Q and Mini 3 the chips are held in reset with the hashboard rail still on. `noPoolStop` is `true`, and the tuner and the Nano 3s USB-C cap loop pause. When a pool connects, the chips are re-enumerated and mining resumes at your settings.
 
 #### Pools — `stratum` object
 Supports **up to 8 pools**, **V1 (stratum+tcp) and V2 (Stratum V2 / `sv2://`) mixed**,
@@ -386,7 +396,8 @@ with quota-weighted work distribution.
 > multipool `pools[]` array and normally empty/unused.
 
 #### Per-board / per-chip — `boards[]`
-Always **exactly one entry** (id `0`) on the Nano 3s.
+Always **exactly one entry** (id `0`) on every board. The example is a Nano 3s; the per-chip arrays are as
+long as the board's chip count (12, 66 or 160).
 
 ```json
 "boards": [
@@ -418,28 +429,20 @@ Always **exactly one entry** (id `0`) on the Nano 3s.
 | `state` | string | `empty` \| `initializing` \| `active` \| `failed` |
 | `runtimeState` | string | `empty` \| `initializing` \| `active` \| `failed` \| `overheatShutdown` \| `recoveryPending` \| `userDisabled` |
 | `faultReason` | string\|null | e.g. `OVERTEMP_SHUTDOWN`, `ASIC_INIT_FAILURE`, `WATCHDOG_NONCE_STALL` |
-| `chips` | int | Chips responding (12 when healthy) |
+| `chips` | int | Chips responding (healthy: 12 on the 3s, 66 on the Mini 3, 160 on the Q) |
+| `minerModel` | string | Same as `deviceModel` |
 | `frequency` / `hashrate` | number | MHz / GH/s for this board |
 | `thermalZone` | string | `normal` \| `warn` \| `hot` \| `danger` |
-| `chipNonces30s` | int[] | ⚠️ Misnamed — currently **cumulative accepted shares attributed per chip since session start**, NOT a 30 s window (its sum equals `sharesAccepted`). Still usable as *relative* chip health; do not rate it against time. Will be renamed/fixed in a future build. |
+| `chipNonces30s` | int[] | Accepted shares credited to each chip since Power ON (despite the name, not a 30 s window; the sum equals `sharesAccepted`). Use it to compare chips, not as a rate. |
 | `chipTemps` | number[] | Per-chip die temps (°C) |
 
 > **Hashboard off (Power OFF, overheat shutdown, watchdog reset):** all per-chip values —
 > `chipTemps`, `chipNonces30s`, top-level `chipFrequencies` — and `chips` / `asicCount` read `0`,
 > and the board 30 s counters (`nonces30s`, `rxBytes30s`, `regResponses30s`, `dropped30s`) reset.
-> Before 0.3.18 they kept the last values from before the board went down. Fans on automatic
-> control drop to **20 %** when the hashboard goes off and when the miner boots idle (re-applied
-> every 10 s while idle since 0.3.21, so the fan controller can't stay at full speed after boot); a manual
-> fan setting is left as set.
+> Fans on automatic control drop to **20 %** when the hashboard goes off and when the miner boots idle
+> (re-applied every 10 s while idle); a manual fan setting is left as set.
 
-#### History — `history` object
-Pre-bucketed series for charting (also available standalone at `/api/history/data`).
-| Field | Notes |
-|---|---|
-| `hashrate_1m` / `hashrate_10m` / `hashrate_1h` / `hashrate_1d` | GH/s series |
-| `timestamps*` | ms offsets from `timestampBase` |
-| `timestampBase` | epoch ms anchor |
-| `temp_10m` / `fan_10m` | matching temp/fan series |
+History series for charts are not part of this response: read them from `GET /api/history/data` (§2.4).
 
 Other top-level objects: `led` (RGB state), `solar` (solar-mining telemetry),
 `immersionConfig`, `thermalThresholds`, `army`. See **Appendix A** for full field lists.
@@ -455,23 +458,29 @@ curl http://<miner-ip>/api/system/asic
 ```json
 {
   "ASICModel": "A3197S",
-  "deviceModel": "Avalon Nano 3s",
+  "board": "nano3s",
+  "deviceModel": "Canaan Avalon Nano 3s",
   "asicCount": 12,
   "chipsPerBoard": 12,
+  "swarmColor": "orange",
   "minFrequency": 100,
   "maxFrequency": 600,
-  "defaultFrequency": 300,
+  "defaultFrequency": 100,
   "absMaxFrequency": 600,
   "frequencyOptions": [100,150,200,250,300,350,400,450,500,550,600],
+  "voltageUnit": "mV",
   "minVoltage": 3100,
   "maxVoltage": 3900,
-  "defaultVoltage": 3200,
+  "defaultVoltage": 3650,
   "voltageOptions": [3200,3250,3314,3350,3400,3450,3500,3550,3600,3650,3700,3750,3800,3850,3900],
   "userPresets": [ { "name": "Efficient", "frequency": 300, "voltage": 3650 } ]
 }
 ```
+On the Q and Mini 3 the voltages are in V (`voltageUnit: "V"`): Mini 3 `minVoltage` 19.5, `maxVoltage` 21.5,
+`voltageOptions` `[19.5,20.0,20.5,21.0,21.5]`; Q 21.5 to 26.0 in 0.5 V steps.
+
 `frequencyOptions` / `voltageOptions` are the suggested UI steps; any value within
-`min…max` is accepted by `PATCH /api/system`. Manage `userPresets` via the presets endpoints.
+`min…max` is accepted by `PATCH /api/system`. `asicCount` and `chipsPerBoard` are the chips found, `0` while the hashboard is off. `absMaxFrequency` is the normal-mode limit (BDOC allows up to 1200). Manage `userPresets` via the presets endpoints.
 
 ### 2.3 `GET /api/system/logs`
 Last 100 lines of the daemon log.
@@ -479,15 +488,41 @@ Last 100 lines of the daemon log.
 { "logs": "[2026-06-06T20:08:27Z INFO ...] ...\n..." }
 ```
 
+### 2.3a `GET /api/system/report` — full report for support
+Returns one **encrypted** file (`application/octet-stream`; save it as `*.tnareport`) with the status, chip data and the
+full miner log, also from before the last reboot. Only the TNA-OS developer can open it. Returns HTTP `503` with a plain-text
+reason if it can't be made.
+```bash
+curl -o miner.tnareport http://<miner-ip>/api/system/report
+```
+
 ### 2.4 `GET /api/history/len` and `GET /api/history/data`
+`/api/history/len` returns the number of points in the 10-minute hashrate series:
 ```json
 { "len": 742 }
 ```
-`/api/history/data` returns the same `history` object as `/api/system/info`, standalone
-for chart clients that don't want the full snapshot.
+`/api/history/data` returns the hashrate series for charts:
+```json
+{
+  "hashrate_1m": [3480.2, 3501.7],
+  "hashrate_10m": [3480.2, 3501.7],
+  "hashrate_1h": [3490.0],
+  "hashrate_1d": [3495.5],
+  "timestamps": [0, 1000],
+  "timestamps_1m": [0, 1000],
+  "timestamps_1h": [0],
+  "timestamps_1d": [0],
+  "timestampBase": 1794312000000
+}
+```
+| Field | Notes |
+|---|---|
+| `hashrate_1m` / `hashrate_10m` / `hashrate_1h` / `hashrate_1d` | GH/s series (`hashrate_1m` is the last 60 points of `hashrate_10m`) |
+| `timestamps` / `timestamps_1m` / `timestamps_1h` / `timestamps_1d` | Matching time points, ms after `timestampBase` (`timestamps` goes with `hashrate_10m`) |
+| `timestampBase` | Epoch ms the time points count from |
 
 ### 2.5 `GET /api/asic/diag?chip=N` — one chip, everything
-Full diagnostics for one chip (0-based). Hashboard must be on; otherwise `{"ok": false, "err": ...}`.
+Full diagnostics for one chip (0-based). Hashboard must be on; otherwise `{"ok": false, "err": "chip out of range or hashboard off"}`. Without `?chip=` it returns `{"ok": false, "err": "missing ?chip=N"}`.
 ```json
 {
   "ok": true, "chip": 0,
@@ -498,22 +533,31 @@ Full diagnostics for one chip (0-based). Hashboard must be on; otherwise `{"ok":
   "nonces30s": 7,
   "engineNonces": [81, 79, 84, 80, 77, 83, 82, 80, 85, 81, 0, 0, 0, 0, 0, 0],
   "link": { "regOk": 51230, "regNoReply": 0, "regCrc": 0, "pollSilent": 0, "pollBad": 0 },
+  "chipErrors": { "linkResets": 0, "fsmTimeout": 0, "dataTimeout": 0, "checkFail": 0, "startError": 0, "glitch": 0, "riError": 0 },
+  "binGrade": 3,
   "workSecs": 1830
 }
 ```
 | Field | Notes |
 |---|---|
 | `pinMhz` | Per-chip pin (`perChipFreq`), `0` = follows `globalMhz` |
+| `globalMhz` | The board frequency (`frequency` in §2.1) |
 | `effectiveMhz`, `coreCounts`, `clocks`, `ssFailPct` | As the `chip*` arrays in §2.1 |
+| `tempC` | Die temperature, °C (as `boards[0].chipTemps`) |
+| `pvtV` | Voltage sensor value (as `chipPvtV`) |
+| `nonces30s` | As `boards[0].chipNonces30s` |
+| `workSecs` | As `chipWorkSecs` |
 | `hashrateGhs` … `duplicateNonces` | Per-chip work counters (§2.1). `staleNonces` = nonce for a job no longer held; `duplicateNonces` = same nonce returned twice |
-| `engineNonces` | Valid nonces per SHA engine inside the chip (16 slots; the A3197S uses 10). An engine stuck at 0 while the others count is a dead engine |
+| `engineNonces` | Valid nonces per ntime roll step (16 slots). The chip rolls the block time forward while it searches and each nonce reports the step that found it (Canaan SDK `toast_nonce.ntime`). These are not SHA engines; the field name is kept for compatibility. Steps 0 to about 12 fill; the spread follows the roll time (reg `0x214`) and frequency |
 | `link.regOk` / `regNoReply` / `regCrc` | Register reads from this chip over the chain UART: answered / no answer / answer with a bad checksum |
 | `link.pollSilent` / `pollBad` | Nonce polls to this chip: no answer at all / answer corrupt (bad preamble, header or word checksum) |
+| `chipErrors` | Error counters the chip control keeps for this chip: `linkResets` (chip link re-established), `fsmTimeout`, `dataTimeout`, `checkFail`, `startError`, `glitch`, `riError`. Each stops at 65535 |
+| `binGrade` | The chip's factory bin grade read from its efuse; `null` if not read |
 
-Link counters run since the chain was last enumerated. The values above are illustrative.
+Link and error counters run since the chain was last enumerated (Power ON). The values above are illustrative.
 
 ### 2.6 `POST /api/asic/reset-counters`
-Zeroes the per-chip work counters (`chipValidNonces`, `chipHwErrors`, stale, duplicate, engine counts) on every chip and restarts the `chipHashrateGhs` window. Use it to compare a chip before and after a change.
+Zeroes the per-chip work counters (`chipValidNonces`, `chipHwErrors`, stale, duplicate, ntime-step counts) on every chip and restarts the `chipHashrateGhs` window. Use it to compare a chip before and after a change.
 
 ---
 
@@ -536,38 +580,38 @@ curl -X PATCH http://<miner-ip>/api/system \
 | `frequency` | number | MHz | Target PLL freq. Clamped **100–600** (BDOC: **100–1200**). Triggers a managed ramp. |
 | `tuner` | object | | `{ enabled, goal, maxPowerW, heaterTarget, maxVoltage, ladder }` — see the Autotuner table in 2.1. |
 | `perChipFreq` | number[] | MHz | Ignored while the autotuner is on. Per-chip frequency targets, index = chip (up to `asicCount` entries). `0` = follow the global `frequency`. Non-zero clamped **100–600** (BDOC: **100–1200**); the chip ramps to its own target in 10 MHz steps (one per second) while the rest of the chain holds. Pins are applied once the global frequency has finished ramping; a change of the global `frequency` walks pinned chips with it, then back to their pin. Read the result in `chipFrequencies` / `chipSsFailPct`. |
-| `autoPowerOn` | bool | | Energise the hashboard automatically at boot. Default: 3s `true`, Q `false`. Reboot required (see 3.7). |
-| `coreVoltage` | number | mV / V | Nano 3s Vcore in mV, clamped **3100–3900** (BDOC: **3100–4500**). Avalon Q string voltage in V, clamped **21.5–26.0** (BDOC: **21.5–27.0**). |
+| `autoPowerOn` | bool | | Energise the hashboard automatically at boot. Default: 3s `true`, Q and Mini 3 `false`. Reboot required (see 3.7). |
+| `tiltProtection` | bool | | Mini 3 with a tilt sensor only. `true` arms the tip-over protection (the miner must be standing upright); it cuts the hashboard power when the miner leans 30° or more to either side. Default `false`. If it can't be turned on, the reply is `{"ok":false,"err":"..."}` with the reason (`no tilt sensor found`, `tilt sensor gives no reading`, `the miner is not standing upright`); any other fields in the same request are still applied. |
+| `coreVoltage` | number | mV / V | Nano 3s Vcore in mV, clamped **3100–3900** (BDOC: **3100–4500**). Avalon Q string voltage in V, clamped **21.5–26.0** (BDOC: **21.5–27.0**). Mini 3 string voltage in V, clamped **19.5–21.5** (BDOC: **19.5–22.0**). |
 | `fanspeed` | int | % | 0–100, immediate. Sets the manual fan setting (both pairs unless `fan1speed` is also sent). |
 | `fan1speed` | int | % | Avalon Q: manual setting of the back fan pair (send together with `fanspeed`). |
 | `autofanspeed` | int | | `1` → thermal-auto (fans managed by temp). |
 | `poolMode` | int | | `0` = failover, `1` = multipool. |
 | `pools` | array | | Full pool list — **see 3.2**. |
 | `hostname` | string | | Device hostname. |
-| `displayBrightness` | int | | OLED brightness 0–255. |
-| `led` | object | | `{ "r","g","b","brightness","override" }` (0–255). |
-| `bdocMode` | bool | | Raises the limits: frequency up to 1200 MHz, Nano 3s Vcore up to 4500 mV with no USB power cap, Avalon Q string up to 27.0 V with an 1850 W PSU limit; single reset threshold (`bdocOverheatTemp`). Setting it `false` brings frequency, per-chip and voltage back inside the normal limits. |
+| `displayBrightness` | int | | Screen brightness 0–255, higher values are capped at 255 (`oledBrightness` does the same). |
+| `oledEnabled` | bool | | Screen on / off (night mode). Saved. |
+| `oledMessage` | string | | Show a message on the screen, up to 200 characters. |
+| `led` | object | | `{ "r","g","b","brightness","override" }` (0–255, higher values capped at 255). The Mini 3 has no LED bar. |
+| `bdocMode` | bool | | Raises the limits: frequency up to 1200 MHz, Nano 3s Vcore up to 4500 mV with no USB power cap, Avalon Q string up to 27.0 V with an 1850 W PSU limit, Mini 3 string up to 22.0 V with the same 750 W limit; single reset threshold (`bdocOverheatTemp`). Setting it `false` brings frequency, per-chip and voltage back inside the normal limits. |
 | `bdocOverheatTemp` | number | °C | BDOC reset threshold (50–120). |
 | `immersionMode` | bool | | Raises thermal thresholds; remaps fans to pump+radiator. |
-| `immersionConfig` | object | | `{ pumpChannel, pumpSpeed, radiatorChannel, tempOffset }`. |
-| `overheat_temp` | number | °C | Normal-mode danger threshold. |
+| `immersionConfig` | object | | `{ pumpChannel, pumpSpeed, radiatorChannel, tempOffset }`. Channels `0`–`2` (a number or a numeric string; other values are ignored), `pumpSpeed` 0–100, `tempOffset` 0–50. |
+| `overheat_temp` | number | °C | Normal-mode danger threshold. Clamped **50–120**. |
 | `ignoreTempSensorFault` | bool | | Keep mining if the NTC probe faults (use with care). |
 | `solar` | object | | Solar integration config (see Appendix A). |
 | `pidTargetTemp` | number | °C | Fan-PID target temp (thermal-auto mode). Clamped **40–90**. |
-| `pidP` / `pidI` / `pidD` | number | | Fan-PID gains (thermal-auto mode). Defaults `5` / `0.2` / `0` (were `12` / `0.4` before 0.3.20, which made the fans hunt on the Q). The controller adds on top of the 20 % minimum, so fans start responding as soon as the hottest chip passes `pidTargetTemp` (0.3.21; before, they held 20 % until about 4 °C above target). |
+| `pidP` / `pidI` / `pidD` | number | | Fan-PID gains (thermal-auto mode). Defaults `5` / `0.2` / `0`. The controller adds on top of the 20 % minimum, so fans start responding as soon as the hottest chip passes `pidTargetTemp`. |
 | `psuBypass` | bool | | Enable PSU-bypass mode (external DC injection vs USB-C PD). |
 | `bypassVoltage` | number | V | Injected voltage for bypass mode. Clamped **26–30**. |
 | `usbPowerLimitW` | number | W | Nano 3s USB-C PD power cap. Clamped **30–200**, default 140. Not used in bypass or BDOC. |
-| `oledRotation` | int | | OLED orientation in degrees (`0`/`90`/`180`/`270`). |
+| `oledRotation` | int | | Screen rotation in quarter turns: `0`, `1` (90°), `2` (180°), `3` (270°). Not used on the Mini 3. |
 
-> **Verify writes** by re-reading `GET /api/system/info` — `PATCH` always returns `{"ok":true}`.
+> **Verify writes** by re-reading `GET /api/system/info`. `PATCH` returns `{"ok":true}` for any valid JSON object (out-of-range values are clamped, unknown fields ignored). It returns `{"ok":false,"err":"bad json"}` when the body is not a JSON object, and `{"ok":false,"err":"..."}` when `tiltProtection` is refused.
 >
-> **Persistence (0.3.20):** every writable setting is loaded from the saved config at boot, before
+> **Persistence:** every writable setting is loaded from the saved config at boot, before
 > the hashboard is powered, so `GET` returns your saved values whether the miner is idle or hashing.
-> Before 0.3.20 the thermal, fan/PID, display, PSU-bypass, solar, per-chip and autotune settings
-> showed defaults until the first Power ON (and a `PATCH` in that state saved those defaults), and
-> `bdocMode`, `bdocOverheatTemp`, `immersionMode` and `immersionConfig` were never restored at
-> boot at all. A miner with BDOC or immersion saved now boots **in** that mode.
+> A miner with BDOC or immersion saved boots **in** that mode.
 
 ### 3.2 Configuring pools (V1 + V2)
 Send the **full** pool list in one `PATCH`. Up to 8 pools; mix V1 and V2 freely.
@@ -612,7 +656,7 @@ curl -X POST http://<miner-ip>/api/presets \
 
 curl -X DELETE "http://<miner-ip>/api/presets/Efficient"
 ```
-`frequency` and `voltage` accept decimals (the Avalon Q voltage is in V, e.g. `24.5`). Returns `{"ok":true}`, or `{"ok":false,"err":"..."}` (`missing frequency`, `missing voltage`, `not found` on delete miss).
+`frequency` and `voltage` accept decimals (the Avalon Q and Mini 3 voltage is in V, e.g. `24.5`). Returns `{"ok":true}`, or `{"ok":false,"err":"..."}` (`missing frequency`, `missing voltage`, `not found` on delete miss).
 
 ### 3.3a `POST /api/tuner/unlock`
 Unlocks the autotuner until the next reboot.
@@ -633,16 +677,15 @@ curl -X PATCH http://<miner-ip>/api/thermal/thresholds \
     "rebootCooldown": 50
   }'
 ```
-All sub-objects optional. `bdocOverheat` clamps 50–120 °C, `rebootCooldown` 20–80 °C.
+All sub-objects optional. `bdocOverheat` clamps 50–120 °C, `rebootCooldown` 20–80 °C. `"hbTempTrip": true|false` is also accepted (hashboard temperature trip). Returns `{"ok":true}` or `{"ok":false,"err":"bad json"}`.
 
 ### 3.5 `POST /api/board/0/{action}`
 Per-board control. Board id is **0** (the only board).
 ```bash
-# Re-enumerate the board (200 ms reset pulse, re-inits all 12 chips)
+# Re-enumerate the board (200 ms reset pulse, re-inits all chips)
 curl -X POST http://<miner-ip>/api/board/0/reset
 
 # Disable: stop hashing, chips held in reset (rail stays on) / enable: re-enumerate and mine.
-# No UI control since 0.5.6; the miner itself uses this when every pool is down.
 curl -X POST http://<miner-ip>/api/board/0/enable \
   -H "Content-Type: application/json" -d '{"enabled": false}'
 
@@ -653,8 +696,8 @@ curl -X POST http://<miner-ip>/api/board/0/frequency \
 
 ### 3.6 `POST /api/system/power` — hashboard ON / OFF (no reboot)
 Energise or de-energise the hashboard while the control board, UI, network and telemetry stay up.
-This is the idle-gate power control — the miner boots idle on the Q (energise deliberately) and
-straight into hashing on the 3s (`auto_power_on` default: 3s ON, Q OFF).
+This is the idle-gate power control — the miner boots idle on the Q and Mini 3 (energise deliberately) and
+straight into hashing on the 3s (`autoPowerOn` default: 3s ON, Q and Mini 3 OFF).
 ```bash
 curl -X POST http://<miner-ip>/api/system/power -H "Content-Type: application/json" -d '{"on": true}'   # Power ON
 curl -X POST http://<miner-ip>/api/system/power -H "Content-Type: application/json" -d '{"on": false}'  # Power OFF
@@ -664,20 +707,17 @@ curl -X POST http://<miner-ip>/api/system/power -H "Content-Type: application/js
   a cold boot — so expect `frequency` / `coreVoltageActual` to climb for a few seconds before
   hashrate returns to its pre-OFF level. Pools connect with a **fresh session** at Power ON
   (subscribe, difficulty, job — like a cold boot).
-- **Power OFF** — stop mining and de-energise the hashboard. On the Q the rail is cut immediately
-  (a safety action, independent of the mining loop). **All pool connections are closed** and stay
+- **Power OFF** — stop mining and de-energise the hashboard. The chips are parked and the rail
+  is cut within a few seconds. **All pool connections are closed** and stay
   closed while the board is off — expect every `stratum.pools[].connected` to read `false` until
   the next Power ON. The control board, UI, network and telemetry stay fully online — only the
   hashboard and its pool traffic go off. Fans on automatic control drop to 20 %.
 - **Avalon Q: leave the hashboard off for a few minutes before Power ON.** A Power ON within
-  roughly 2–3 minutes of a Power OFF can fail to find the chips (`asicCount` 0, board `failed`)
-  — measured: 69 s, 85 s and ~150 s off failed; 229 s and longer worked. A cold boot or a control-board
-  reboot followed by Power ON always works. Open issue, cause not yet found.
-- Every OFF arms a 6 s safety check that cuts the rail if the mining loop failed to. Since 0.3.20 it
-  stands down when a newer power command arrives (before, it could cut the rail of a Power ON sent
-  within 6 s of the OFF).
-- After Power ON, `hashRate` reflects only the time since Power ON (it no longer ramps slowly up
-  from 0 over 10 minutes because of idle time in the window). `hashRate_1h` / `hashRate_1d` keep
+  roughly 2–3 minutes of a Power OFF can fail to find the chips (`asicCount` 0, board `failed`).
+  A cold boot or a control-board reboot followed by Power ON always works.
+- Every OFF arms a 6 s safety check that cuts the rail if the mining loop failed to. It stands down
+  when a newer power command arrives.
+- After Power ON, `hashRate` reflects only the time since Power ON. `hashRate_1h` / `hashRate_1d` keep
   idle time as zero.
 
 ### 3.7 `POST /api/system/restart` and `POST /api/system/reboot` — full control-board reset
@@ -724,17 +764,17 @@ image itself; only free releases can be installed this way.
 
 ```bash
 curl -X POST http://<miner-ip>/api/system/ota \
-  -H "Content-Type: application/json" -d '{"version":"v0.5.3-Nano3s"}'
+  -H "Content-Type: application/json" -d '{"version":"v0.6.0-Nano3s"}'
 ```
-`version` is the release name exactly as the flasher lists it (`vX.Y.Z-Nano3s` or `vX.Y.Z-Q`).
-Response: `{"ok":true,"version":"v0.5.3-Nano3s"}` when the update has started, or
+`version` is the release name exactly as the flasher lists it (`vX.Y.Z-Nano3s`, `vX.Y.Z-Q` or `vX.Y.Z-Mini3`).
+Response: `{"ok":true,"version":"v0.6.0-Nano3s"}` when the update has started, or
 `{"ok":false,"err":"..."}` (for example when an update is already running).
 
 Then poll `GET /api/system/ota` (about once a second):
 ```json
-{ "state": "downloading", "version": "v0.5.3-Nano3s", "message": "Downloading v0.5.3-Nano3s",
+{ "state": "downloading", "version": "v0.6.0-Nano3s", "message": "Downloading v0.6.0-Nano3s",
   "received": 12582912, "total": 45645824, "updated": 1794312000,
-  "current": "0.5.2", "board": "nano3s", "rootfsRev": 1 }
+  "current": "0.5.7", "board": "nano3s", "rootfsRev": 1 }
 ```
 
 | `state` | Meaning |
@@ -783,13 +823,13 @@ Response: `{"ok":true,"filterMinutes":0,"filterPercent":0.0}`, or below 50 %
 `{"ok":false,"err":"filter reset is available from 50 % (now 12.3 %)"}`.
 
 ### 3.12 Find Me — `POST /api/system/locate`
-Flashes the screen ("FIND ME") and the LED bar for 60 s, and on the Nano 3s also beeps. It works
+Flashes the screen ("FIND ME") and the LED bar (3s and Q) for 60 s, and on the Nano 3s and Mini 3 also beeps. It works
 with the screen turned off. Body `{"on":true}` starts it, `{"on":false}` stops it early.
 Response: `{"ok":true,"locateActive":true,"locateSeconds":60}`.
 `GET /api/system/info` shows `locateActive` and `locateSecondsLeft`.
 
-### 3.13 Sounds (Nano 3s) — `POST /api/sound/test`, `POST /api/sound/silence`
-The Nano 3s has a buzzer; the Avalon Q has none (`soundAvailable: false`, nothing plays).
+### 3.13 Sounds (Nano 3s and Mini 3) — `POST /api/sound/test`, `POST /api/sound/silence`
+The Nano 3s and Mini 3 have a buzzer; the Avalon Q has none (`soundAvailable: false`, nothing plays).
 `GET /api/system/info` returns `soundAvailable` and `sound`, the saved settings (all `true` by
 default):
 
@@ -804,22 +844,44 @@ default):
 | `hot` | In the Hot zone, every 30 s |
 | `danger` | In the Danger zone, continuously |
 | `fanStall` | Fan at 0 RPM for 10 s while driven, then every 30 s |
+| `tilt` | Mini 3: tip-over protection tripped; a siren without a break until it is silenced or the miner is rebooted |
 | `boardFault` | The hashboard goes to `failed` |
 | `blockFound` | A share beats the network difficulty |
 | `filterFull` | Air filter counter at 100 %, once a day |
 
-With the screen off (`oledEnabled: false`, night mode) only `danger`, `fanStall` and Find Me sound.
+With the screen off (`oledEnabled: false`, night mode) only `danger`, `fanStall`, `tilt` and Find Me sound.
 
 Change settings with `PATCH /api/system` and `{"sound":{"hot":false}}` (only the keys you send
 change). Play one sound: `POST /api/sound/test` with `{"sound":"warn"}` (any key above, or
 `findMe`). Quiet the alarms sounding now until their problem clears: `POST /api/sound/silence`.
 
+### 3.14 Heat presets (Mini 3) — `POST /api/heat-modes`
+Saves the three presets the touch pad switches between. Always send all three, in pad order.
+```bash
+curl -X POST http://<miner-ip>/api/heat-modes \
+  -H "Content-Type: application/json" -d '{"modes":[
+    {"name":"ECO","frequency":250,"voltage":19.5},
+    {"name":"MEDIUM","frequency":350,"voltage":20.5},
+    {"name":"HIGH","frequency":450,"voltage":21.5}]}'
+```
+`name` up to 12 plain characters (stored in capitals), `frequency` 100–600 MHz, `voltage` 19.5–21.5 V. Returns
+`{"ok":true}` or `{"ok":false,"err":"..."}`; values outside the limits are refused, not clamped.
+Saving does not change what the miner is running. To run a preset, `PATCH /api/system` with its `frequency` and `coreVoltage`. Read them back in `heatModes` (§2.1).
+
 ---
 
-## 4. cgminer-compatible endpoint
+## 4. Legacy monitoring-tool compatibility (port 4028 and `POST /api`)
 
-`POST /api` accepts a subset of the classic cgminer JSON API so existing
-miner-monitoring tools work with minimal changes.
+Farm and monitoring tools read miners with the classic cgminer command format. TNA-OS answers
+those commands so such tools can show the miner. This is read-only: nothing can be changed this way.
+Two ways in, same answers:
+
+- **TCP port 4028** — the port these tools use. Send the JSON command, read the reply, the
+  connection closes:
+  ```bash
+  echo '{"command":"summary"}' | nc <miner-ip> 4028
+  ```
+- **HTTP `POST /api`** on port 80:
 
 ```bash
 curl -X POST http://<miner-ip>/api -H "Content-Type: application/json" \
@@ -838,6 +900,13 @@ cgminer `{ "STATUS":[...], "<SECTION>":[...], "id":1 }` shape, e.g.:
               "Rejected":0,"Hardware Errors":0,"Temperature":54.0}], "id":1 } ] }
 ```
 > `MHS 5s` in `devs` is GH/s × 1000. `GHS *` fields are already GH/s.
+
+Limits (use the HTTP API above for the full picture):
+- `GHS 5s` and `GHS av` are both the current `hashRate`.
+- `pools` lists one pool (the first configured), always `"Alive"`, with the whole machine's
+  accepted/rejected totals. Use `stratum.pools[]` in `/api/system/info` for every pool.
+- `devs` reports one device, always enabled.
+- `stats` gives `Type`, `chain_acn1` (chip count), `temp1` and `GHS 5s`.
 
 ---
 
@@ -902,8 +971,8 @@ curl -s $HR | jq '{th:(.hashRate_10m/1000), w:.power, c:.temp, rpm:.fanRpm}'
 ---
 
 ## 7. Gotchas (read this)
-- **Single board, 12 chips.** `boards[]` always has one entry (id 0); `asicCount` is 12.
-- **Voltage is millivolts.** `coreVoltage: 3650` = 3.65 V. Range 3100–3900 (normal mode).
+- **Single board.** `boards[]` always has one entry (id 0); `asicCount` is 12 (3s), 66 (Mini 3) or 160 (Q).
+- **The voltage unit depends on the board.** Nano 3s mV (`coreVoltage: 3650` = 3.65 V), Q and Mini 3 V (`24.5`). Check `voltageUnit`.
 - **Hashrate is GH/s.** Divide by 1000 for TH/s. Use `hashRate_10m` for a stable figure.
 - **Multipool hashrate is noisy short-term.** Per-pool share counts settle to the quota
   ratio over minutes, not seconds.
@@ -911,10 +980,12 @@ curl -s $HR | jq '{th:(.hashRate_10m/1000), w:.power, c:.temp, rpm:.fanRpm}'
 - **Stratum V2 pools** need `protocol:"v2"` + `sv2Key`. SV2 accepts are reported by the
   pool in **batches**, so `accepted` ticks up in steps, not per share.
 - **No SoC die-temp field.** Use `airInTemp` (intake air), `airOut1Temp` / `airOut2Temp` /
-  `airOutTemp` (Q hashboard outlet), and `tMax` / `boards[0].chipTemps` (ASIC die, hashing only).
+  `airOutTemp` (hashboard, Q and Mini 3), and `tMax` / `boards[0].chipTemps` (ASIC die, hashing only).
 - **Writes are fire-and-forget** → always re-GET to confirm.
 - **`restart` == `reboot`** here (both full reboot). There is no daemon-only restart and
-  no `power-cycle` (USB-C PD hardware).
+  no `power-cycle`.
+- **Monitoring tools** that speak the classic cgminer format can read the miner on TCP port
+  4028 (§4).
 - **AP/setup mode:** if `apMode:true`, configure WiFi via `/api/wifi/configure` first.
 
 ---
@@ -927,8 +998,8 @@ power users and deep tooling.
 **PSU / PD internals:** `psuVoltageV`, `psuCurrentA`, `psuWatts`, `psuFault`,
 `psuFaultCode`, `psuStatus0`, `psuStatus1`, `minPower`, `maxPower`, `vcoreV`, `vcoreMv`.
 
-**Control board:** `cpuLoad1m`, `cpuLoad5m`, `cpuLoad15m`, `cpuFreqMhz`,
-`ramTotalMb`, `ramUsedMb` (live from boot since 0.3.20; read `0` while booted idle before),
+**Control board:** `cpuLoad1m`, `cpuLoad5m`, `cpuLoad15m`, `cpuFreqMhz` (= `cpu0FreqMhz`), `cpu1FreqMhz`,
+`ramTotalMb`, `ramUsedMb`,
 `freeHeap`, `freeHeapInt`.
 
 **Diagnostic temps:** `oTemp` (alias of `boardProbeTemp`, `-273` when flagged stuck),
@@ -937,7 +1008,7 @@ power users and deep tooling.
 
 **Per-board diagnostics (`boards[]`):** `nonces30s`, `rxBytes30s`, `regResponses30s`,
 `dropped30s`, `connector`, `sensorFault`, `freqOverride`, `freqOverrideMhz`,
-`voltageActual`, `attempt`.
+`voltageActual`, `attempt`, `asicModel`, `chipsPerBoard`, `domains`, `domainSize`, `uartPath`, `uartBaud`, `resetGpio`.
 
 **LED (`led`):** `r`, `g`, `b`, `brightness`, `override` (all 0–255 / bool).
 Writable via `PATCH /api/system` `{"led":{...}}`. With `override:true` the bar shows the fixed
@@ -953,16 +1024,14 @@ and `brightness` **still** applies, so you can keep the thermal colours but dim 
 `defaultTheme` (`"dark"`), `swarmColor` (UI accent, `"orange"`), `invertfanpolarity`
 (`0`/`1`, fan PWM polarity).
 
-**Network diagnostics (last `/api/system/ping`):** `pingRtt`, `pingLoss`, `recentpingloss`,
-`lastpingrtt` (all numbers; `0` until a ping has run).
+**Ping fields (always `0`):** `recentpingloss`, `lastpingrtt`, and `stratum.pools[].pingRtt` /
+`pingLoss`. They are not filled in; `POST /api/system/ping` returns its result directly (§3.8).
 
-**History timestamp series:** `timestamps_1m`, `timestamps_1h`, `timestamps_1d` — ms-offset
-arrays paired with the matching `hashRate_*` series (anchor `timestampBase`).
-
-**Aliases / fixed-value stubs (Nano 3s):** `activeBoards` (=1), `minerModel`
-(= `deviceModel`), `vrFrequency` (`0`), `hashRateTimestamp` (`0`), `proxyDifficulty`
-(`10000`), `poolDiffErr` (bool), `chain_acn1` (cgminer `stats` chip
-count).
+**Aliases / fixed-value stubs:** `activeBoards` (`1` once the hashboard controller has started, `0` before), `vrFrequency` (`0`), `hashRateTimestamp` (`0`), `proxyDifficulty`
+(`10000`), `stratum.pools[].poolDiffErr` (`false`), `stratumPort` (`0`), `stratumDifficulty` (as `poolDifficulty`),
+`minPower` (`0`), `shutdown` (`false`), `otp` (`false`), `lastResetReason` (`"PowerOn"`), `jobInterval` (`20`),
+`tachWarmingUp` (`false`), `ledRed` / `ledGreen` / `buttonIp` (`false`), `flipscreen` / `invertscreen` /
+`autoscreenoff` / `invertfanpolarity` (`0`).
 
 **`stratum_keep`** (`0`/`1`, writable) — TCP keepalive on the pool sockets. Default `1`.
 When on, an idle pool connection is probed after 60 s idle, then every 20 s up to 3 times,
@@ -970,9 +1039,7 @@ so a silently-dropped connection is detected in about 2 minutes instead of at th
 share submit. Applies at the next pool connect; toggling it does not disturb a live
 connection. Persisted in `[miner] stratum_keepalive`.
 
-**Other:** `led*` booleans (`ledRed`, `ledGreen`), `buttonIp`, `tachWarmingUp`,
-`jobInterval`, `lastResetReason`, `flipscreen`/`invertscreen`/`autoscreenoff` (display),
-`army`, `immersionConfig`, `thermalThresholds`. (Fan-PID fields `pidTargetTemp`/`pidP`/
+**Other:** `army`, `immersionConfig`, `thermalThresholds` (with `hbTempTrip`), `perChipSpd` (developer test value, writable, leave alone). (Fan-PID fields `pidTargetTemp`/`pidP`/
 `pidI`/`pidD` and `oledRotation` are active — writable, see **3.1**.)
 
 ---

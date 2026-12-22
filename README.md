@@ -2,7 +2,7 @@
 
 ### The firmware your Avalon was supposed to ship with.
 
-**Version 0.5.7** · Avalon Nano 3s · Avalon Q · Free, with a 2 % dev fee
+**Version 0.6.0** · Avalon Nano 3s · Avalon Q · Avalon Mini 3 · Free, with a 2 % dev fee
 
 ---
 
@@ -15,7 +15,7 @@ self-hosted operating system. No cloud account. No phone-home. No leash. It boot
 into a slick web control centre served **by the miner itself**, and it answers to nobody but
 you.
 
-One firmware. Both machines. Total control.
+One firmware. Three machines. Total control.
 
 > **⚡ Flash it now → [TNA Flasher](https://lnbits.molonlabe.holdings/tnaflasher/public)**
 > · 📊 [Nano 3s engineering report](https://github.com/CryptoIceMLH/Nano3S)
@@ -25,13 +25,15 @@ One firmware. Both machines. Total control.
 > monitoring, pool, power and safety features below are solid and in daily use — but anything
 > tagged **🧪 experimental** is still being hardened and may change or misbehave build to build.
 > The hype is real; where something's still cooking, it says so.
+>
+> **🧪 Avalon Mini 3 support is new and experimental.**
 
 ---
 
 ## This is what control feels like
 
 **160 hash chips. All the power in your hands.**
-The Avalon Q packs 160× A3197S — over **24,000 compute cores** of SHA-256 muscle. TNA-OS
+The Avalon Q packs 160× A3197S — **24,320 cores and 194,560 SHA-256 hashing units** of muscle. TNA-OS
 gives you full control of the chain: global frequency, voltage and presets — plus
 **🧪 per-ASIC tuning** to walk a single chip to its own clock while the rest hold steady, and a
 **🧪 per-chip Autotuner** that does it for you.
@@ -92,18 +94,23 @@ settings with full-size buttons. Check on the miner or change its pools from the
 
 ---
 
-## Two machines, one brain
+## Three machines, one brain
 
-| | **Avalon Nano 3s** | **Avalon Q** |
-|---|---|---|
-| Hash chips | 12× A3197S | 160× A3197S |
-| Compute cores | 1,824 (152 per chip) | 24,320 (152 per chip) |
-| Power | USB-C PD (140 W limit, settable up to 200 W) | Mains PSU (1750 W limit) |
-| Class | Quiet home unit | Full-size home miner |
+| | **Avalon Nano 3s** | **🧪 Avalon Mini 3** | **Avalon Q** |
+|---|---|---|---|
+| Hash chips | 12× A3197S | 66× A3197S | 160× A3197S |
+| Cores (152 per chip) | 1,824 | 10,032 | 24,320 |
+| SHA-256 hashing units (8 per core) | 14,592 | 80,256 | 194,560 |
+| Power | USB-C PD (140 W limit, settable up to 200 W) | Mains PSU (750 W limit) | Mains PSU (1750 W limit) |
+| Voltage setting | 3100–3900 mV core voltage | 19.5–21.5 V string | 21.5–26.0 V string |
+| Screen | Colour LCD | 22 × 13 LED matrix, two touch pads | OLED |
+| Network ([supported dongles](#3--get-it-online-wifi-or-wired)) | WiFi dongle or USB Ethernet | WiFi dongle | Ethernet port or WiFi dongle |
+| Sounds | Yes | Yes | No buzzer |
+| At boot | Starts mining | Idle until Power ON | Idle until Power ON |
 
-Same firmware. Same dashboard. Same API. Same controls. The Q and the 3s run **identical
-software from the same source** — the only things that differ are the numbers the hardware
-reports back. Learn one, you know both.
+Same firmware. Same dashboard. Same API. Same controls. All three are built **from the same
+source**; the only things that differ are the parts and limits of each machine. Learn one, you
+know them all.
 
 ---
 
@@ -122,7 +129,7 @@ work exactly as before, and idle time costs nothing.
 - **Solo miners:** a block found during a dev-fee turn belongs to the developer's pool. That
   is 2 % of your mining time, so 2 % of your block chances.
 - **One anonymous worker per miner.** Each miner shows on the developer's pool as its own
-  worker: `df` + `3s`/`q` + the firmware version without dots + a random 6-character ID (for
+  worker: `df` + `3s`/`m3`/`q` + the firmware version without dots + a random 6-character ID (for
   example `df3s056o47umf` on 0.5.6). The ID is made once from random data
   (nothing from your hardware, network or wallet) and is kept across firmware updates, so the
   developer can see how many miners run TNA-OS and nothing about who owns them.
@@ -178,8 +185,8 @@ Then put the miner into flashing (BOOT) mode:
 8. insert wifi dongle or network cable
 9. Power you miner on
 
-> **Always flash the image that matches your board** — Nano 3s and Avalon Q are different
-> images.
+> **Always flash the image that matches your board** — Nano 3s, Avalon Mini 3 and Avalon Q are
+> different images.
 
 > **From 0.5.0 on, most updates don't need the cable:** System → Firmware updates → **Install**
 > downloads and installs a newer release over the network. You only need the USB flasher for the
@@ -197,13 +204,24 @@ Then put the miner into flashing (BOOT) mode:
 **Wired:** the Avalon Q has a network port. The Nano 3s can use a **TP-Link UE306** USB Ethernet
 adapter (ASIX AX88179) in its USB port instead of the WiFi dongle. Plug in the cable and the
 miner gets its address from your router, also on a fresh install, with no setup network. Skip the
-rest of this step.
+rest of this step. The Avalon Mini 3 uses a WiFi dongle.
 
 **WiFi:** a fresh miner with a WiFi dongle broadcasts its own setup network:
 1. Connect your phone or laptop to the **`TNA-Setup`** WiFi network.
 2. A pop up should open on mobile devices, For pc open  `http://192.168.4.1/`.
 3. Enter your home WiFi name and password.
 4. The miner saves them and reboots onto your network. Done.
+
+**Supported WiFi dongles** (all three miners). Go by the **chip**, not the brand: sellers often change the
+chip inside the same model.
+
+| Dongle chip | Usually sold as | WiFi |
+|---|---|---|
+| **RTL8723DU** | the adapter Canaan ships | 2.4 GHz |
+| **RTL8811CU / RTL8821CU** | AC600 | 2.4 and 5 GHz |
+| **RTL8812BU / RTL8822BU** | AC1200 | 2.4 and 5 GHz |
+
+Dongles with any other chip (for example MediaTek MT7601U) don't work. Bluetooth on a combined dongle isn't used.
 
 **If your router isn't reachable at start-up** (for example after a power cut, when the miner boots
 faster than the router), the miner keeps your saved WiFi details and opens the `TNA-Setup` network
@@ -217,8 +235,8 @@ details there (for example after changing your router password).
 ## Using the web interface
 
 The UI has three main pages: the **Dashboard** (live monitoring), **Settings** (all
-configuration), and **System** (power, reboot, firmware updates, live logs). Heat and Solar
-have their own pages too.
+configuration), and **System** (power, reboot, firmware updates, live logs). Solar has its
+own page too, and the Avalon Mini 3 has a **Heat** page for its touch pad presets.
 
 Every page's card layout is **yours to arrange** — hit **✎ Edit layout** (top-left of the
 page), then drag a card by its header and resize it from the bottom-right corner. Your layout
@@ -294,11 +312,11 @@ The per-board and per-chip view — and the hashboard **Power ON / OFF** buttons
 
 Each hashboard is drawn as a grid of chips.
 
-- **Power card** (left column), with **Power ON / Power OFF** buttons on both machines (each asks
+- **Power card** (left column), with **Power ON / Power OFF** buttons on every machine (each asks
   to confirm):
-  - **Avalon Q:** PSU card: output voltage and watts, efficiency in **J/TH**, standby state.
+  - **Avalon Q and Mini 3:** PSU card: output voltage and watts, efficiency in **J/TH**, standby state.
   - **Nano 3s:** measured power and efficiency in **J/TH** (lower is better), plus GH/W. In PSU
-    bypass the title shows **POWER • BYPASS** and the bypass voltage; on USB-C it shows the PD
+    bypass the title shows **POWER • BYPASS** with the measured volts and amps; on USB-C it shows the PD
     contract (volts, amps) and your USB power limit.
   - J/TH is shown twice, `1m … · 10m … J/TH`: live power divided by the 1-minute hashrate (reacts
     fast, jumps around more) and by the 10-minute hashrate (steady, slow after a change). For the
@@ -306,9 +324,11 @@ Each hashboard is drawn as a grid of chips.
 - **Chip display dropdown** (per board): choose what every chip cell shows — **Health**,
   **Hashrate**, **Temp °C**, **Freq MHz**, **Fail %** (Smart Speed self-check fail rate),
   **HW errors**, or **Chip ID**.
+- **Avalon Mini 3:** all 66 chips sit in one series string, so the rail voltage is shared between
+  them; the board card shows the volts per chip. If a safety trip cuts the power, the power card says why.
 - **Click any chip** for its full diagnostics: clocks and how its cores are split across them,
-  Smart Speed fail rate, proven hashrate, valid / hardware-error / stale / duplicate nonces, SHA
-  engines and UART link health. **Reset counters** zeroes the per-chip counts.
+  Smart Speed fail rate, proven hashrate, valid / hardware-error / stale / duplicate nonces,
+  nonces per ntime step, UART link health, chip error counters and bin grade. **Reset counters** zeroes the per-chip counts.
 - **Per-board controls:**
   - **↻ Reset** — a 200 ms reset pulse to that board; chips re-init and mining restarts (asks to
     confirm first).
@@ -326,9 +346,12 @@ can be set to **Global** or a fixed **100–600 MHz** (up to 1200 MHz in BDOC), 
 chips slew to their new clock gradually. It's locked while the Autotuner is on (the Autotuner sets
 every chip itself).
 
-**Smart Speed.** Each A3197S runs its 152 cores across 4 clock levels and moves cores between them on
-its own, based on a built-in self-check. The chip's Freq is its top clock; the diagnostics show how
-many cores sit on each level and the fail rate that drives it.
+**Smart Speed.** Each A3197S runs its 152 cores (8 SHA-256 hashing units each) across 4 clock
+levels, set about 20 MHz apart, and moves cores between them on its own, based on a built-in
+self-check: a core that makes errors drops to a slower clock and climbs back when it is clean. The
+chip's Freq is its top clock; the diagnostics show how many of the 152 cores sit on each level (the
+four counts always add up to 152) and the fail rate that drives it. Effective MHz = Σ(cores × clock
+MHz) ÷ 152. A well-tuned chip has nearly all 152 cores on its top clock with a low fail rate.
 
 ---
 
@@ -348,14 +371,14 @@ numbers and reveals the Difficulty card; Pro unlocks BDOC (below).
   more power. In Safe mode you pick from the chip's factory profile (unsafe values show in red);
   in Advanced you can type any value.
 - **Voltage** — labelled **Core Voltage (mV)** on the Nano 3s, **String Voltage (V)** on the
-  Avalon Q (21.5–26.0 V across each 16-chip series string; the Q has 10 strings). **It must match the factory profile
+  Avalon Q (21.5–26.0 V across each 16-chip series string; the Q has 10 strings) and the Avalon Mini 3 (19.5–21.5 V across its one 66-chip string). **It must match the factory profile
   for your chosen frequency** — too low starves the chips, too high can damage them. Only change
   it if you know the V/F table.
 - **Custom presets** — save the current frequency + voltage pair under a name and recall it in
   one click later. Pick a preset to load it into the form, then **Save** to apply; **Delete**
   removes it.
 - **PSU Mode (Nano 3s only)** — **USB-C PD** or **Bypass** (you feed your own DC supply and enter
-  its inject voltage, 26–30 V — used for the power estimate only). In USB-C PD mode, **USB PSU
+  its inject voltage, 26–30 V; the miner measures the real volts, amps and watts itself). In USB-C PD mode, **USB PSU
   limit** sets the power cap: default 140 W, up to 200 W for a USB-C charger rated higher (e.g. a
   180 W laptop charger). If the charger can't deliver what you set, it will cut out.
 
@@ -363,11 +386,12 @@ numbers and reveals the Difficulty card; Pro unlocks BDOC (below).
 **BDOC (Balls-Deep Overclocking)** raises the frequency and voltage limits for full manual
 control: frequency up to **1200 MHz** (normal 600), Nano 3s core voltage up to **4500 mV** (normal
 3900) with no USB power cap, Avalon Q string voltage up to **27.0 V** (normal 26.0) with an
-**1850 W** PSU limit (normal 1750 W). Turning BDOC off brings everything back inside the normal
+**1850 W** PSU limit (normal 1750 W), Avalon Mini 3 string voltage up to **22.0 V** (normal 21.5)
+with the same 750 W limit. Turning BDOC off brings everything back inside the normal
 limits. It's gated behind three escalating confirmations (the last one literally
 "FUCK AROUND AND FIND OUT"), because **wrong values can instantly destroy chips or brick the
 board.** With BDOC on, the normal Warn/Hot/Danger ladder is disabled and a single **BDOC
-overheat temp** (40–120 °C) is the only reset trigger. Experts only, entirely at your own risk.
+overheat temp** (50–120 °C) is the only reset trigger. Experts only, entirely at your own risk.
 
 ---
 
@@ -409,9 +433,10 @@ returns to the primary when it recovers. A dead pool shows a grace-period alert,
 "not connected".
 
 **When every pool is down: mining stops.** If none of your pools has been reachable for 2 minutes
-(for example the internet or WiFi dropped), the miner stops hashing: the chips are held in reset, so
-power drops to idle, and the dashboard shows "No pool reachable. Mining stopped". The hashboard rail
-stays on and the pools keep retrying; the moment one connects again, the chips are re-enumerated and
+(for example the internet or WiFi dropped), the miner stops hashing: power drops to idle
+and the dashboard shows "No pool reachable. Mining stopped". On the Nano 3s the chip power is cut; on
+the Avalon Q and Mini 3 the chips are held in reset with the rail still on. The pools keep retrying at
+least every 30 s; the moment one connects again, the chips are re-enumerated and
 mining resumes at your frequency, voltage and per-chip settings. The dev pool does not count here:
 if only the dev pool is unreachable you keep mining (its 2 % slice is lost).
 
@@ -427,10 +452,10 @@ if only the dev pool is unreachable you keep mining (its 2 % slice is lost).
 - **Manual** — two duty sliders (0–100%). Your setting is applied as soon as the hashboard
   powers on and held there while mining; only the thermal ladder overrides it (Warn and above),
   and it comes back as soon as the board is back to Normal. On the Q they're **Front Fans (1-2)** and **Back Fans
-  (3-4)**; in immersion mode they become **Pump** and **Radiator**. Below **40%** you get a
+  (3-4)**, on the Mini 3 there is one **Fan** slider; in immersion mode they become **Pump** and **Radiator**. Below **40%** you get a
   ⚠ *Danger* badge (usually too little airflow for normal mining); at **100%** a *MAX* badge
   (no headroom left for the thermal ladder to push harder).
-- **PID (Auto)** — set a **Target Temp** (°C, 30–90) and the controller holds the *hottest* board
+- **PID (Auto)** — set a **Target Temp** (°C, 40–90) and the controller holds the *hottest* board
   at that temperature by varying fan duty. The **P / I / D** gains come pre-tuned; only touch them
   if you see fans hunting (oscillating) or responding slowly — **P** = how hard fans react, **I**
   = corrects long-term drift, **D** = damps rapid swings.
@@ -444,9 +469,9 @@ This is the per-board **thermal ladder** in Normal mode — each a °C value (40
 
 | Threshold | Default | What happens at it |
 |---|---|---|
-| **Warn** | 75 °C | Fans forced to **100%** and a warning is logged. |
-| **Hot** | 80 °C | That board's frequency is cut **−25 MHz**. |
-| **Danger / Reset** | 85 °C | The chips are **held in reset and the hashboard power is cut** (the same as Power OFF). Press **Power ON** once it has cooled. |
+| **Warn** | 80 °C | Fans forced to **100%** and a warning is logged. |
+| **Hot** | 85 °C | That board's frequency is cut **−25 MHz**. |
+| **Danger / Reset** | 90 °C | The chips are **held in reset and the hashboard power is cut** (the same as Power OFF). Press **Power ON** once it has cooled. |
 
 Plus:
 - **Immersion offset** (default **+15 °C**) — added to all three thresholds when immersion mode
@@ -455,8 +480,13 @@ Plus:
   is disabled then).
 - **Reboot cooldown** (default **50 °C**) — before a full reboot, the miner waits for every board
   to cool to this temperature (hard timeout 120 s).
-- **HB-Out trip** (Avalon Q, off by default) — also fire the Danger cutoff on the hashboard-outlet
+- **HB-Out trip** (Avalon Q and Mini 3, off by default) — also fire the Danger cutoff on the hashboard-outlet
   (hot-side) sensor, on top of the ASIC die temps.
+
+**🧪 Avalon Mini 3 extra protection (always on).** Hashboard power is also cut when the PSU reports an
+error or stops answering, when it delivers more than 800 W for 5 seconds, when the hashboard
+controller stops answering, or when the fan stops. The reason shows on the screen and the dashboard,
+and an alarm sounds. Press **Power ON** once the cause is fixed.
 
 Live, each board shows its zone (WARN / HOT / DANGER) and toasts as it crosses each step
 ("Entering HOT — freq dropping", "DANGER — board reset imminent", "Cooled, back to NORMAL").
@@ -468,11 +498,15 @@ Live, each board shows its zone (WARN / HOT / DANGER) and toasts as it crosses e
 
 **Behaviour**
 - **Auto Power-On** — ON = energise the rail and start mining at boot; OFF = boot **idle** (UI and
-  telemetry up, hashboard off until you press Power ON). The Avalon Q ships **OFF**, the Nano 3s
-  ships **ON**. Takes effect on the next boot (needs a reboot).
+  telemetry up, hashboard off until you press Power ON). The Avalon Q and Mini 3 ship **OFF**, the
+  Nano 3s ships **ON**. Takes effect on the next boot (needs a reboot).
 - **Immersion Mode** — dielectric-fluid cooling: raises every thermal threshold by the offset and
   remaps PWM so one channel drives a fixed-duty **pump** and another a **PID radiator fan**.
   Sub-config: pump channel + duty, radiator channel, and temp offset.
+- **🧪 Tip-over Protection (Avalon Mini 3 with a tilt sensor)** — off by default. Stand the miner
+  upright, then turn it on. Leaning it 30° or more to either side for about a second cuts the hashboard power, and it stays off until **Reboot Control Board**. A siren sounds and the screen flashes
+  **TILT** without a break until then, or until you press **Silence**. It has its own switch on the Sounds card and
+  still sounds in night mode.
 - **Ignore Temp Sensor Fault** — keep hashing through temp-sensor (I²C) errors. Use **only** if the
   probe is genuinely absent — with a real probe, a fault means a real cooling problem.
 
@@ -485,19 +519,36 @@ Difficulty** (default 10000). Leave these alone unless you know why you're chang
 / DNS). Static applies after a reboot. The card also shows your Ethernet status, IP and MAC.
 
 **Display & lights**
-- **Display (OLED/LCD)** — Screen On/off, brightness (40–255), push a text **message to the
-  screen**, and **rotate 90°**. **Screen On off is night mode:** it is saved, survives reboots,
+- **Display (OLED / LCD / LED matrix)** — Screen On/off, brightness (40–255), push a text **message to
+  the screen**, and **rotate 90°** (not on the Mini 3). **Screen On off is night mode:** it is saved, survives reboots,
   skips the boot splash, and on the Nano 3s also switches the backlight off.
-- **Sounds (Nano 3s)** — the buzzer plays on boot (Morse "BTC"), pool lost / restored, network
-  lost, thermal Warn / Hot / Danger, fan stalled, board fault, block found and air filter due.
+- **🧪 Touch pads (Avalon Mini 3):**
+
+  | Pad | Action |
+  |---|---|
+  | Power, tap | Screen on / off |
+  | Power, hold 2 s | Mining on / off |
+  | Function, tap | Next page on the screen |
+  | Function, double tap | Next heat preset |
+  | Both, hold 2 s | WiFi setup network |
+
+- **🧪 Heat presets (Avalon Mini 3, Heat page)** — three presets for the function pad, each with its own
+  name, frequency (100–600 MHz) and voltage (19.5–21.5 V). They start as Eco 250 MHz / 19.5 V, Medium
+  350 MHz / 20.5 V and High 450 MHz / 21.5 V; change them
+  and press **Save**. Double tapping the pad
+  switches to the next preset and replaces the frequency and voltage on the Settings page. If you change
+  those on Settings instead, the screen shows **CUSTOM** until the pad is used again. The pad does not
+  switch presets while the Autotuner is on.
+- **Sounds (Nano 3s and Mini 3)** — the buzzer plays on boot (Morse "BTC"), pool lost / restored, network
+  lost, thermal Warn / Hot / Danger, fan stalled, tipped over (Mini 3), board fault, block found and air filter due.
   One switch per sound plus a ▶ test button, all on by default; **Silence** quiets the alarms
-  sounding now until their problem clears. In night mode only Danger, Fan stalled and Find Me
+  sounding now until their problem clears. In night mode only Danger, Fan stalled, Tipped over and Find Me
   sound. The Avalon Q has no buzzer.
-- **Find Me** — flashes the screen and LED bar (and beeps on the Nano 3s) for 60 s so you can spot
+- **Find Me** — flashes the screen and LED bar (and beeps on the Nano 3s and Mini 3) for 60 s so you can spot
   this miner on a shelf. Works with the screen off.
 - **Air Filter** — mining minutes since the filter was last cleaned; 120,000 minutes = 100 %
   (the stock scale). Clean the filter, then press reset (available from 50 %).
-- **LED Bar (ARGB)** — by default the LED follows the thermal zone (green → yellow → orange →
+- **LED Bar (ARGB)** (Nano 3s and Avalon Q) — by default the LED follows the thermal zone (green → yellow → orange →
   red). Tick **Override** to set a fixed colour instead; the brightness slider (0–255) applies
   either way — so you can keep the thermal colours but dim them. **DANGER red is always full
   brightness** as a safety signal.
@@ -521,7 +572,7 @@ field there has its own help text, plus "How it works" and "What protects the mi
 
 **Limits**
 - **Max power (W)** — the tuner uses all of it. 0 means the board's own limit: Nano 3s your USB PSU
-  limit (default 140 W), Avalon Q 1750 W. A value you set is capped at that limit, except in **BDOC**,
+  limit (default 140 W), Avalon Q 1750 W, Avalon Mini 3 750 W. A value you set is capped at that limit, except in **BDOC**,
   where a higher value is allowed (Avalon Q up to its BDOC PSU limit of 1850 W). Nano 3s in PSU
   Bypass: only your value applies.
 - **Max voltage** — the highest voltage the tuner may use; 0 means the board's maximum.
@@ -532,7 +583,7 @@ field there has its own help text, plus "How it works" and "What protects the mi
    steps**, each chip on its own. A chip that starts past its limit searches down first.
 2. Each step is judged on the chip's own **Smart Speed** readings, which the chip updates every few
    seconds: how many of its cores run on each of its 4 clocks (the chip moves a core down when it
-   makes errors) and how many fail the self-check. After a step the tuner waits 30 s (Avalon Q: 60 s)
+   makes errors) and how many fail the self-check. After a step the tuner waits 30 s (Avalon Q and Mini 3: 60 s)
    for the chip to react. A chip keeps a step only if its output really improved and its failures
    stay under 5 %, and holds at its best clock once it stops improving.
 3. Holding chips are still watched: a chip whose output drops two checks in a row steps down 10 MHz,
@@ -587,6 +638,9 @@ step on the Avalon Q), so give it time.
 - **Realtime Logs** — a live log stream you can filter by source (main, chain, controller, rx,
   stratum, psu, safety, api, config), flip to **Errors only**, text-filter, pause, and **capture +
   download** for support.
+- **Full report** (on the logs card) — saves one encrypted file to send to TNA-OS support when
+  something goes wrong: status, chips and the full miner log, also from before the last reboot. Only
+  the developer can open it. Your WiFi name and password, pool users and passwords, and network addresses are left out.
 
 > The hashboard is a heater you switch on and off independently of the "brain" —
 > Power OFF stops the burn while everything else stays online, and Power ON ramps voltage and
@@ -634,7 +688,8 @@ That's powerful, and it means:
 - Anyone who can reach the miner on your LAN can read its telemetry and change its settings,
   and start a firmware update (only to a newer, free, official release for that board).
 
-Your pool credentials live on the miner and are **never** returned by the API or written to the logs.
+Your pool and WiFi passwords live on the miner and are **never** returned by the API. Your pool username and WiFi
+name are: the dashboard shows them.
 
 ---
 
@@ -645,12 +700,13 @@ Your pool credentials live on the miner and are **never** returned by the API or
 | Can't find the miner | Check your router's device list, or read the IP off the OLED. |
 | Dashboard won't load | Confirm the IP, then hard-refresh the browser (clear site data). |
 | No WiFi yet | Join the `TNA-Setup` network and provision it (see Getting Started). |
+| No `TNA-Setup` network, or the screen says "No WiFi adapter" | The dongle's chip isn't supported, or it isn't plugged in properly. See [supported WiFi dongles](#3--get-it-online-wifi-or-wired). |
 | Update says it needs the USB flasher | That release changes the kernel, boot loader or root filesystem, which can't be written over the network. Flash it with the [TNA Flasher](https://lnbits.molonlabe.holdings/tnaflasher/public). |
 | Update failed while Installing / miner won't come back after an update | Re-flash with the USB flasher (BOOT mode, see Getting Started). This only happens if the write was interrupted, e.g. a power cut. |
-| Settings gone after updating to 0.5.1 | A bug in 0.5.1's first start; fixed in 0.5.2. Enter them once more; they now survive updates. |
 | Low hashrate right after Power ON | Normal — give it a few seconds; voltage and frequency ramp up from a safe floor. |
 | Shares getting rejected | Usually a pool account / worker-name issue — double-check your worker with the pool. |
 | Dev fee shows 4 % / "Shitcoin detected" | A connected pool is serving non-Bitcoin work. Point it at a Bitcoin pool and the fee returns to 2 %. |
+| 🧪 Mini 3 says "POWER CUT" | A safety trip cut the hashboard power; the text says why. Fix the cause and press Power ON (after a tip-over, reboot first). If the reason looks wrong, send a **Full report** from the System page. |
 | Running hot | Fans go to 100% automatically; check airflow and ambient temp. A Danger trip holds the chips in reset and cuts the hashboard power; press Power ON once it has cooled. |
 
 ---
@@ -660,13 +716,11 @@ Your pool credentials live on the miner and are **never** returned by the API or
 TNA-OS Canaan is under active development. Everything in the feature list above is **shipping
 and working today, except the items tagged 🧪**. Here's what's still cooking:
 
+- **🧪 Avalon Mini 3** — new in 0.6.0.
 - **🧪 Per-ASIC tuning (manual + Autotuner)** — live now, but experimental; the manual per-chip
-  editor and the Autotuner are being hardened build to build. The Autotuner has been tested on
-  both the Nano 3s and the Avalon Q.
+  editor and the Autotuner are being hardened build to build.
 - **🧪 Solar integration** — mine straight from your solar/battery setup, with PV, battery and
-  charger telemetry built into the dashboard. The plumbing is in; still experimental.
-- **🧪 Heat capture** — put your miner's waste heat to work (space and water heating). Early
-  days, experimental.
+  charger telemetry built into the dashboard.
 - **Dashboard polish** — ongoing refinement of the editable layout and per-chip views.
 
 The 🧪 features are in the firmware and improving fast — powerful, but treat them as
@@ -696,6 +750,6 @@ Every sat helps. ⚡
 
 ---
 
-**This build:** v0.5.7 — free, with a 2 % dev fee (4 % while a pool serves non-Bitcoin work).
+**This build:** v0.6.0 — free, with a 2 % dev fee (4 % while a pool serves non-Bitcoin work).
 
 **TNA-OS Canaan — your miner, your rules.**
